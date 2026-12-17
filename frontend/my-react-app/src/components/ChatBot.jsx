@@ -1,5 +1,6 @@
-import React, { useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import axiosInstance from '../axiosInstance'
+import { AuthContext } from '../AuthProvider'
 
 const quickPrompts = [
   {
@@ -25,6 +26,7 @@ const quickPrompts = [
 ]
 
 const ChatBot = () => {
+  const { isLoggedIn } = useContext(AuthContext)
   const [isOpen, setIsOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [messages, setMessages] = useState([
@@ -35,10 +37,15 @@ const ChatBot = () => {
   ])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const messagesEndRef = useRef(null)
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages, loading])
 
   const sendMessage = async (text) => {
     const trimmed = (text || '').trim()
-    if (!trimmed) {
+    if (!trimmed || loading) {
       return
     }
 
@@ -51,14 +58,17 @@ const ChatBot = () => {
     try {
       const response = await axiosInstance.post('/app/chatbot/', {
         message: trimmed,
-        history: messages,
+        history: messages.slice(-20),
       })
       const reply = response.data?.reply || 'Sorry, I could not generate a reply.'
       setMessages((prev) => [...prev, { role: 'assistant', text: reply }])
       setMessage('')
-    } catch (err) {
-      setError('Unable to reach the AI service. Please try again shortly.')
-      setMessages((prev) => [...prev, { role: 'assistant', text: 'I could not connect to the AI service right now.' }])
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail ||
+        requestError.response?.data?.reply ||
+        'Unable to reach the AI service. Please try again shortly.'
+      )
     } finally {
       setLoading(false)
     }
@@ -71,6 +81,10 @@ const ChatBot = () => {
   const handleQuickPrompt = (prompt) => {
     setMessage(prompt)
     sendMessage(prompt)
+  }
+
+  if (!isLoggedIn) {
+    return null
   }
 
   return (
@@ -90,7 +104,12 @@ const ChatBot = () => {
               <h3>Career AI Guide</h3>
               <p>Ask any question about career strategy, resume optimization, interviewing, or role matching.</p>
             </div>
-            <button className="chatbot-close-button" onClick={() => setIsOpen(false)}>
+            <button
+              type="button"
+              className="chatbot-close-button"
+              onClick={() => setIsOpen(false)}
+              aria-label="Close career assistant"
+            >
               ×
             </button>
           </div>
@@ -120,6 +139,8 @@ const ChatBot = () => {
                     <div className="chat-bubble">{item.text}</div>
                   </div>
                 ))}
+                {loading && <div className="chat-message assistant"><div className="chat-bubble">Thinking through your next move…</div></div>}
+                <div ref={messagesEndRef} />
               </div>
 
               {error && <div className="alert alert-danger">{error}</div>}
@@ -129,8 +150,16 @@ const ChatBot = () => {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Type a career or resume question..."
+                  maxLength={4000}
                   rows={4}
                   className="form-control"
+                  aria-label="Message the career AI guide"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault()
+                      handleSend()
+                    }
+                  }}
                 />
                 <div className="chatbot-actions">
                   <button type="button" className="btn" onClick={handleSend} disabled={loading}>

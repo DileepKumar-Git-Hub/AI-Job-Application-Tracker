@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 import docx
-from PyPDF2 import PdfReader
+from pypdf import PdfReader
 
 SKILL_KEYWORDS = [
     'python', 'java', 'javascript', 'react', 'angular', 'sql', 'excel',
@@ -37,7 +37,8 @@ def _extract_text_from_pdf(file_path):
 
 
 def _normalize_text(text):
-    return re.sub(r'\s+', ' ', text).strip()
+    lines = [re.sub(r'[ \t\f\v]+', ' ', line).strip() for line in text.splitlines()]
+    return '\n'.join(line for line in lines if line)
 
 
 def _get_first_non_empty_line(text):
@@ -71,7 +72,8 @@ def _extract_skills(text):
     text_lower = text.lower()
     found = []
     for keyword in SKILL_KEYWORDS:
-        if keyword in text_lower and keyword not in found:
+        pattern = rf'(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])'
+        if re.search(pattern, text_lower) and keyword not in found:
             found.append(keyword)
     return found[:20]
 
@@ -88,15 +90,42 @@ def _extract_contact_info(text):
 
 
 def _extract_education(text):
-    matches = EDUCATION_REGEX.findall(text)
-    if not matches:
-        return ''
-    return ' '.join(list(dict.fromkeys(match.title() for match in matches)))
+    education_lines = [
+        line.strip()
+        for line in text.splitlines()
+        if EDUCATION_REGEX.search(line)
+    ]
+    return ' | '.join(dict.fromkeys(education_lines[:3]))
 
 
 def _extract_experience(text):
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    experience_lines = [line for line in lines if re.search(r'\bexperience\b|\bworked\b|\bprojects\b|\bachieved\b|\bmanaged\b', line, re.IGNORECASE)]
+    section_heading = re.compile(
+        r'^(professional\s+)?(work\s+)?(experience|employment|projects)(\s+history)?\s*:?\s*$',
+        re.IGNORECASE,
+    )
+    section_end = re.compile(
+        r'^(education|skills|certifications|awards|references)\s*:?\s*$',
+        re.IGNORECASE,
+    )
+    experience_lines = []
+    in_experience = False
+    for line in lines:
+        if section_heading.match(line):
+            in_experience = True
+            continue
+        if in_experience and section_end.match(line):
+            break
+        if in_experience and len(experience_lines) < 3:
+            experience_lines.append(line)
+    if experience_lines:
+        return ' '.join(experience_lines)
+
+    experience_lines = [
+        line
+        for line in lines
+        if re.search(r'\bworked\b|\bachieved\b|\bmanaged\b|\bdelivered\b', line, re.IGNORECASE)
+    ]
     if experience_lines:
         return ' '.join(experience_lines[:3])
     return ' '.join(lines[:4])
@@ -113,6 +142,10 @@ def parse_resume(file_path):
         raise ValueError('Unsupported resume format. Please upload a PDF or DOCX file.')
 
     text = _normalize_text(text)
+    if not text:
+        raise ValueError(
+            'No selectable text was found in this file. Scanned PDFs need OCR before they can be analyzed.'
+        )
 
     return {
         'parsed_text': text,

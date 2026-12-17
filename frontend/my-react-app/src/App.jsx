@@ -11,7 +11,10 @@ import UploadResume from './components/UploadResume'
 import AiFeatures from './components/AiFeatures'
 import JobsPage from './components/jobPage'
 import ChatBot from './components/ChatBot'
+import AccountSettings from './components/AccountSettings'
 import RouteGuard from './components/RouteGuard'
+import './theme.css'
+import './cinematic.css'
 
 function App() {
   return (
@@ -43,6 +46,14 @@ function App() {
                 element={
                   <RouteGuard requireAuth>
                     <AiFeatures />
+                  </RouteGuard>
+                }
+              />
+              <Route
+                path="/account"
+                element={
+                  <RouteGuard requireAuth>
+                    <AccountSettings />
                   </RouteGuard>
                 }
               />

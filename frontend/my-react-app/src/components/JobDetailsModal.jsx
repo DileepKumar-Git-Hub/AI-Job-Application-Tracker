@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
-import { stripHtml } from '../utils/htmlHelpers';
+import { useState } from 'react';
+import { safeExternalUrl, stripHtml } from '../utils/htmlHelpers';
 import './styles/JobDetailsModal.css';
 
-const JobDetailsModal = ({ job, isOpen, onClose, onBookmark, onApply, isBookmarked, isApplied }) => {
+const JobDetailsModal = ({ job, isOpen, onClose, onBookmark, onApply, isBookmarked, isApplied, error }) => {
   const [notes, setNotes] = useState('');
   const [showNotesInput, setShowNotesInput] = useState(false);
 
@@ -12,11 +12,14 @@ const JobDetailsModal = ({ job, isOpen, onClose, onBookmark, onApply, isBookmark
     onBookmark(job);
   };
 
-  const handleApply = () => {
-    onApply(job, notes);
-    setNotes('');
-    setShowNotesInput(false);
+  const handleApply = async () => {
+    const saved = await onApply(job, notes);
+    if (saved) {
+      setNotes('');
+      setShowNotesInput(false);
+    }
   };
+  const applyUrl = safeExternalUrl(job.apply_url);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -52,6 +55,8 @@ const JobDetailsModal = ({ job, isOpen, onClose, onBookmark, onApply, isBookmark
             </div>
           )}
         </div>
+
+        {error && <div className="error-message" role="alert">{error}</div>}
 
         {job.description && (
           <div className="modal-section">
@@ -99,6 +104,7 @@ const JobDetailsModal = ({ job, isOpen, onClose, onBookmark, onApply, isBookmark
               placeholder="Add your notes about this job..."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
+              maxLength={5000}
               rows="4"
             />
           )}
@@ -108,14 +114,16 @@ const JobDetailsModal = ({ job, isOpen, onClose, onBookmark, onApply, isBookmark
           <button className="btn-cancel" onClick={onClose}>
             Close
           </button>
-          <a
-            href={job.apply_url}
-            target="_blank"
-            rel="noreferrer"
-            className="btn-apply-external"
-          >
-            Open Job Page
-          </a>
+          {applyUrl && (
+            <a
+              href={applyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-apply-external"
+            >
+              Open Job Page
+            </a>
+          )}
           {!isApplied && (
             <button className="btn-apply-modal" onClick={handleApply}>
               Mark as Applied

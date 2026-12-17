@@ -1,8 +1,8 @@
-import React from 'react'
-import axios from 'axios'
 import { useState, useContext } from "react"
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../AuthProvider'
+import axiosInstance from '../axiosInstance'
+import './auth.css'
 
 const LogIn = () => {
     const [username, setUsername] = useState('')
@@ -10,7 +10,7 @@ const LogIn = () => {
     const[error, setError] = useState('')
     const[successMessage, setSuccessMessage] = useState('')
     const[loading, setLoading] = useState(false)
-    const {isLoggedIn, setIsLoggedIn} = useContext(AuthContext)
+    const {setIsLoggedIn} = useContext(AuthContext)
     const navigate = useNavigate()
 
     const handleLogin = async (e) => {
@@ -21,17 +21,16 @@ const LogIn = () => {
             password: password
         }
         try{
-            const respose= await axios.post('http://127.0.0.1:8000/api/v1/token/', Userdata)
-            console.log('User logged in successfully:', respose.data)
-            localStorage.setItem('access_token', respose.data.access)
-            localStorage.setItem('refresh_token', respose.data.refresh)
+            const response = await axiosInstance.post('/token/', Userdata)
+            localStorage.setItem('access_token', response.data.access)
+            localStorage.setItem('refresh_token', response.data.refresh)
             setSuccessMessage('Login successful!')
             setError('')
             setIsLoggedIn(true)
             navigate('/dashboard')
-        } catch (error) {
-                console.error('invalid credentials:')
-                setError('Invalid credentials. Please try again')
+        } catch (err) {
+                const data = err.response?.data
+                setError(data?.detail || data?.non_field_errors?.[0] || 'Invalid credentials. Please try again')
             
             
         } finally {
@@ -40,33 +39,24 @@ const LogIn = () => {
     }
 
   return (
-    <>
-    <div className='container' >
-    <div className='row justify-content-center' >   
-        <div>
-            <h2 className='text-center'>Login</h2>
-        </div>
+    <div className="auth-page">
+    <div className="auth-card">
+        <div className="auth-brand">AI Job Tracker</div>
+        <h1>Welcome back</h1>
+        <p className="auth-subtitle">Sign in to manage applications, resumes, and your AI job search.</p>
         <form onSubmit={handleLogin}>
-            <div className=" mb-3"><input type="text" className='form-control ' placeholder='username' value={username} onChange={(e) => setUsername(e.target.value)} />
+            <div className="auth-field"><label htmlFor="login-name">Username or email</label><input id="login-name" type="text" placeholder="you@example.com" autoComplete="username" maxLength={254} required value={username} onChange={(e) => setUsername(e.target.value)} />
             </div>
-            <div className=" mb-2"><input type="password" className='form-control ' placeholder='password' value={password} onChange={(e) => setPassword(e.target.value)} />
+            <div className="auth-field"><label htmlFor="login-password">Password</label><input id="login-password" type="password" placeholder="Enter your password" autoComplete="current-password" maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
-            {error && <p className="alert alert-danger">{error}</p>}
-            {successMessage && <p className="alert alert-success">Login successful!</p>}
-            {loading ? (
-                <button type="submit" className='btn btn-info d-block mx-auto'>Please Wait</button>
-            )
-             : (
-                <button className="btn btn-info d-block mx-auto" type="submit" > Login </button>
-                )}
+            {error && <div className="auth-message error">{error}</div>}
+            {successMessage && <div className="auth-message success">{successMessage}</div>}
+            <button className="auth-submit" type="submit" disabled={loading}>{loading ? 'Signing in...' : 'Sign in'}</button>
                 
         </form>
-        <div>
-            
-        </div>
+        <div className="auth-footer">New here? <Link to="/signup">Create an account</Link></div>
     </div>
-    </div>    
-    </>
+    </div>
   )
 }
 

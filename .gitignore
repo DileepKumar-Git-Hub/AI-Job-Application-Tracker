@@ -6,16 +6,24 @@ frontend/node_modules/
 # Python artifacts
 **/__pycache__/
 **/*.pyc
+**/.venv/
+**/.pytest_cache/
+**/.mypy_cache/
+.coverage
 
 # Local environment and data
-backend/job_tracker/.env
-backend/job_tracker/db.sqlite3
-backend/media/
-backend/job_tracker/media/
+**/.env
+**/.env.*
+!**/.env.example
+**/db.sqlite3
+**/*.sqlite3
+**/media/
+**/staticfiles/
 
 # Vercel and build output
 .vercel/
 dist/
+**/node_modules/
 
 # Editor metadata
 .vscode/

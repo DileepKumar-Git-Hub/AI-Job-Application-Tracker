@@ -1,0 +1,14 @@
+[run]
+source =
+    accounts
+    api
+    app
+    job_tracker
+    jobs
+    resumes
+omit =
+    */migrations/*
+    */tests.py
+
+[report]
+skip_covered = False

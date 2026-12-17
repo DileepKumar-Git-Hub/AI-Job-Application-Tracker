@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import axiosInstance from '../axiosInstance';
 import { fetchJobs } from '../services/jobServices';
 import JobCard from './JobCard';
@@ -8,15 +8,21 @@ import './styles/JobsPage.css';
 
 const JobsPage = () => {
   const [jobs, setJobs] = useState([]);
-  const [allJobs, setAllJobs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedJob, setSelectedJob] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
+
   const [currentPage, setCurrentPage] = useState(1);
   const [totalJobs, setTotalJobs] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
-  const [useInfiniteScroll, setUseInfiniteScroll] = useState(true);
+
+  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+
   const observerTarget = useRef(null);
+  const loadingRef = useRef(false);
+
+  const pageSize = 12;
 
   const [filters, setFilters] = useState({
     q: '',
@@ -32,78 +38,86 @@ const JobsPage = () => {
     sort_order: 'desc',
   });
 
-  const pageSize = 12;
+  const loadJobs = useCallback(
+    async (page = 1, append = false) => {
+      if (loadingRef.current) return;
 
-  const loadJobs = useCallback(async (page = 1, append = false) => {
-    setLoading(true);
-    try {
-      const data = await fetchJobs({
-        q: filters.q,
-        location: filters.location,
-        source: filters.source,
-        skills: filters.skills,
-        only_bookmarked: filters.only_bookmarked ? 'true' : 'false',
-        only_applied: filters.only_applied ? 'true' : 'false',
-        sort_by: sort.sort_by,
-        sort_order: sort.sort_order,
-        page,
-        page_size: pageSize,
-      });
+      loadingRef.current = true;
+      setLoading(true);
+      setError('');
 
-      setTotalJobs(data.total_jobs);
-      setTotalPages(data.total_pages);
+      try {
+        const data = await fetchJobs({
+          q: filters.q,
+          location: filters.location,
+          source: filters.source,
+          skills: filters.skills,
+          only_bookmarked: filters.only_bookmarked ? 'true' : 'false',
+          only_applied: filters.only_applied ? 'true' : 'false',
+          sort_by: sort.sort_by,
+          sort_order: sort.sort_order,
+          page,
+          page_size: pageSize,
+        });
 
-      if (append && page > 1) {
-        setJobs((prev) => [...prev, ...data.jobs]);
-      } else {
-        setJobs(data.jobs);
+        setTotalJobs(data.total_jobs || 0);
+        setTotalPages(data.total_pages || 0);
+
+        setJobs((prevJobs) =>
+          append ? [...prevJobs, ...(data.jobs || [])] : data.jobs || []
+        );
+
+        setCurrentPage(page);
+      } catch (err) {
+        console.error('Error loading jobs:', err);
+        setError('Failed to load jobs.');
+      } finally {
+        loadingRef.current = false;
+        setLoading(false);
       }
-      setCurrentPage(page);
-    } catch (error) {
-      console.error('Error loading jobs:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, sort]);
+    },
+    [filters, sort]
+  );
 
   useEffect(() => {
-    setCurrentPage(1);
-    loadJobs(1, false);
-  }, [filters, sort, loadJobs]);
+    const timeoutId = window.setTimeout(() => {
+      void loadJobs(1, false);
+    }, 0);
 
-  // Infinite scroll observer
+    return () => window.clearTimeout(timeoutId);
+  }, [loadJobs]);
+
   useEffect(() => {
-    if (!useInfiniteScroll) return;
+    const observerElement = observerTarget.current;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && !loading && currentPage < totalPages) {
+        const firstEntry = entries[0];
+
+        if (
+          firstEntry.isIntersecting &&
+          !loading &&
+          currentPage < totalPages
+        ) {
           loadJobs(currentPage + 1, true);
         }
       },
-      { threshold: 0.1 }
+      { threshold: 0.5 }
     );
 
-    if (observerTarget.current) {
-      observer.observe(observerTarget.current);
+    if (observerElement) {
+      observer.observe(observerElement);
     }
 
     return () => {
-      if (observerTarget.current) {
-        observer.unobserve(observerTarget.current);
+      if (observerElement) {
+        observer.unobserve(observerElement);
       }
     };
-  }, [loading, currentPage, totalPages, useInfiniteScroll, loadJobs]);
-
-  const handleFilterChange = (newFilters) => {
-    setFilters(newFilters);
-  };
-
-  const handleSortChange = (newSort) => {
-    setSort(newSort);
-  };
+  }, [currentPage, totalPages, loading, loadJobs]);
 
   const handleBookmark = async (job) => {
+    setActionError('');
     try {
       const response = await axiosInstance.post('/jobs/bookmark/', {
         job_id: job.id || job.external_id,
@@ -111,26 +125,34 @@ const JobsPage = () => {
       });
 
       if (response.data.success) {
-        const data = response.data;
+        const updatedBookmark = response.data.is_bookmarked;
+
         setJobs((prevJobs) =>
           prevJobs.map((j) =>
-            (j.id || j.external_id) === (job.id || job.external_id)
-              ? { ...j, is_bookmarked: data.is_bookmarked }
+            (j.id || j.external_id) ===
+            (job.id || job.external_id)
+              ? { ...j, is_bookmarked: updatedBookmark }
               : j
           )
         );
-        if (selectedJob && (selectedJob.id || selectedJob.external_id) === (job.id || job.external_id)) {
-          setSelectedJob({ ...selectedJob, is_bookmarked: data.is_bookmarked });
-        }
-      } else {
-        console.error('Bookmark failed:', response.data.error);
+
+        setSelectedJob((prev) =>
+          prev
+            ? { ...prev, is_bookmarked: updatedBookmark }
+            : null
+        );
+        return true;
       }
-    } catch (error) {
-      console.error('Error bookmarking job:', error);
+      setActionError(response.data.detail || 'Could not update this bookmark. Please try again.');
+      return false;
+    } catch (err) {
+      setActionError(err.response?.data?.detail || 'Could not update this bookmark. Please try again.');
+      return false;
     }
   };
 
   const handleApply = async (job, notes = '') => {
+    setActionError('');
     try {
       const response = await axiosInstance.post('/jobs/apply/', {
         job_id: job.id || job.external_id,
@@ -141,31 +163,27 @@ const JobsPage = () => {
       if (response.data.success) {
         setJobs((prevJobs) =>
           prevJobs.map((j) =>
-            (j.id || j.external_id) === (job.id || job.external_id)
+            (j.id || j.external_id) ===
+            (job.id || job.external_id)
               ? { ...j, is_applied: true }
               : j
           )
         );
-        if (selectedJob && (selectedJob.id || selectedJob.external_id) === (job.id || job.external_id)) {
-          setSelectedJob({ ...selectedJob, is_applied: true });
-          setModalOpen(false);
-        }
-      } else {
-        console.error('Apply failed:', response.data.error);
+
+        setSelectedJob((prev) =>
+          prev
+            ? { ...prev, is_applied: true }
+            : null
+        );
+
+        setModalOpen(false);
+        return true;
       }
-    } catch (error) {
-      console.error('Error applying to job:', error);
-    }
-  };
-
-  const handleViewDetails = (job) => {
-    setSelectedJob(job);
-    setModalOpen(true);
-  };
-
-  const loadNextPage = () => {
-    if (currentPage < totalPages && !loading) {
-      loadJobs(currentPage + 1, true);
+      setActionError(response.data.detail || 'Could not save this application. Please try again.');
+      return false;
+    } catch (err) {
+      setActionError(err.response?.data?.detail || 'Could not save this application. Please try again.');
+      return false;
     }
   };
 
@@ -177,20 +195,31 @@ const JobsPage = () => {
       </div>
 
       <JobFilterSort
-        onFilterChange={handleFilterChange}
-        onSortChange={handleSortChange}
+        onFilterChange={setFilters}
+        onSortChange={setSort}
         totalJobs={totalJobs}
-        isLoading={loading}
         currentFilters={filters}
       />
 
+      {error && (
+        <div className="error-message">
+          {error}
+        </div>
+      )}
+      {actionError && (
+        <div className="error-message" role="alert">
+          {actionError}
+        </div>
+      )}
+
       <div className="jobs-grid-container">
         {loading && jobs.length === 0 ? (
-          <div className="loading-message">Loading jobs...</div>
+          <div className="loading-message">
+            Loading jobs...
+          </div>
         ) : jobs.length === 0 ? (
           <div className="no-jobs-message">
-            <p>No jobs found matching your criteria.</p>
-            <p>Try adjusting your filters!</p>
+            <p>No jobs found.</p>
           </div>
         ) : (
           <>
@@ -201,38 +230,25 @@ const JobsPage = () => {
                   job={job}
                   onBookmark={handleBookmark}
                   onApply={handleApply}
-                  onViewDetails={handleViewDetails}
-                  isBookmarked={job.is_bookmarked || false}
-                  isApplied={job.is_applied || false}
+                  onViewDetails={(job) => {
+                    setActionError('');
+                    setSelectedJob(job);
+                    setModalOpen(true);
+                  }}
+                  isBookmarked={job.is_bookmarked}
+                  isApplied={job.is_applied}
                 />
               ))}
             </div>
 
-            {useInfiniteScroll ? (
-              <div ref={observerTarget} className="infinite-scroll-observer">
-                {currentPage < totalPages && <p>Loading more jobs...</p>}
-              </div>
-            ) : (
-              <div className="pagination-container">
-                <button
-                  className="btn btn-pagination"
-                  onClick={() => loadJobs(currentPage - 1)}
-                  disabled={currentPage === 1 || loading}
-                >
-                  Previous
-                </button>
-                <span className="pagination-info">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  className="btn btn-pagination"
-                  onClick={loadNextPage}
-                  disabled={currentPage === totalPages || loading}
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <div
+              ref={observerTarget}
+              className="infinite-scroll-observer"
+            >
+              {loading && currentPage < totalPages && (
+                <p>Loading more jobs...</p>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -240,9 +256,11 @@ const JobsPage = () => {
       <JobDetailsModal
         job={selectedJob}
         isOpen={modalOpen}
+        error={actionError}
         onClose={() => {
           setModalOpen(false);
           setSelectedJob(null);
+          setActionError('');
         }}
         onBookmark={handleBookmark}
         onApply={handleApply}

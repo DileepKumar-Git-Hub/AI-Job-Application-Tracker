@@ -1,11 +1,17 @@
 import requests
+import logging
 
 REMOTEOK_URL = "https://remoteok.com/api"
-ARBEITNOW_URL = "http://arbeitnow.com/api/job-board-api"
+ARBEITNOW_URL = "https://arbeitnow.com/api/job-board-api"
+logger = logging.getLogger(__name__)
 
 def fetch_remotok_jobs():
     try:
-        response = requests.get(REMOTEOK_URL, headers={"User-Agent":"Mozilla/5.0"})
+        response = requests.get(
+            REMOTEOK_URL,
+            headers={"User-Agent": "AI Job Application Tracker"},
+            timeout=(3, 10),
+        )
 
         if response.status_code == 200:
             data =response.json()
@@ -26,14 +32,14 @@ def fetch_remotok_jobs():
                 })
             return jobs
         return []
-    except Exception as e:
-        print("RemoteOK Error:",e)
+    except requests.RequestException:
+        logger.exception('RemoteOK job feed request failed.')
         return []
     
 
 def fetch_arbeitnow_jobs():
     try:
-        response = requests.get(ARBEITNOW_URL)
+        response = requests.get(ARBEITNOW_URL, timeout=(3, 10))
 
         if response.status_code == 200:
             data = response.json()
@@ -53,8 +59,8 @@ def fetch_arbeitnow_jobs():
                 })
             return jobs
         return []
-    except Exception as e:
-        print("ArbeitNow Error:",e)
+    except requests.RequestException:
+        logger.exception('ArbeitNow job feed request failed.')
         return []
 
 

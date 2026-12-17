@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
-import axios from 'axios'
-import { useNavigate } from 'react-router-dom'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import axiosInstance from '../axiosInstance'
+import './auth.css'
 
 const SignUp = () => {
     const [username, setUsername] = useState('')
@@ -9,60 +10,66 @@ const SignUp = () => {
     const [error, setError] = useState({})
     const [successMessage, setSuccessMessage] = useState('')
     const [loading, setLoading] = useState(false)
-    const navigate = useNavigate()
+    const [confirmPassword, setConfirmPassword] = useState('')
 
     const handleRegistration = async (e) => {
         e.preventDefault()
         setLoading(true)
         setError({})
+        if (password !== confirmPassword) {
+            setError({ password: ['Passwords do not match.'] })
+            setLoading(false)
+            return
+        }
         const userData = {
             username,
             email,
             password,
         }
         try {
-            const response = await axios.post('http://127.0.0.1:8000/api/v1/register/', userData)
-            setSuccessMessage('Registration successful! Redirecting to login...')
+            await axiosInstance.post('/register/', userData)
+            setSuccessMessage('Account created successfully. You can sign in now.')
             setUsername('')
             setEmail('')
             setPassword('')
-            setTimeout(() => navigate('/login'), 1200)
+            setConfirmPassword('')
         } catch (err) {
             setError(err.response?.data || { detail: 'Registration failed' })
-            console.error('Error occurred while registering user:', err)
         } finally {
             setLoading(false)
         }
     }
+    const score = [
+        password.length >= 12,
+        /[A-Z]/.test(password),
+        /[0-9]/.test(password),
+        /[^A-Za-z0-9]/.test(password),
+    ].filter(Boolean).length
+
   return (
-    <>
-    <div className='container' >
-    <div className='row justify-content-center' >   
-        <div>
-            <h2 className='text-center'>Create An Account</h2>
-        </div>
+    <div className="auth-page">
+    <div className="auth-card">
+        <div className="auth-brand">AI Job Tracker</div>
+        <h1>Create account</h1>
+        <p className="auth-subtitle">Start organizing applications and getting AI-powered career help.</p>
         <form onSubmit={handleRegistration}>
-            <div className=" mb-3"><input type="text" className='form-control ' placeholder='username' value={username} onChange={(e) => setUsername(e.target.value)} />
-            <small className='text-danger '>{error.username}</small></div>
-            <div className=" mb-3"><input type="email" className='form-control ' placeholder='email' value={email} onChange={(e) => setEmail(e.target.value)} />
-            <small className='text-danger '>{error.email}</small></div>
-            <div className=" mb-2"><input type="password" className='form-control ' placeholder='password' value={password} onChange={(e) => setPassword(e.target.value)} />
-            <small className='text-danger'>{error.password}</small></div>
-            {successMessage && <p className="alert alert-success">Registration successful! You can now log in.</p>}
-            {loading ? (
-                <button type="submit" className='btn btn-info d-block mx-auto'>Please Wait</button>
-            )
-             : (
-                <button className="btn btn-info d-block mx-auto" type="submit" > Sign Up </button>
-                )}
+            <div className="auth-field"><label htmlFor="signup-name">Username</label><input id="signup-name" type="text" placeholder="Choose a username" autoComplete="username" maxLength={150} required value={username} onChange={(e) => setUsername(e.target.value)} />
+            {error.username && <small className="password-tips">{error.username}</small>}</div>
+            <div className="auth-field"><label htmlFor="signup-email">Email address</label><input id="signup-email" type="email" placeholder="you@example.com" autoComplete="email" maxLength={254} required value={email} onChange={(e) => setEmail(e.target.value)} />
+            {error.email && <small className="password-tips">{error.email}</small>}</div>
+            <div className="auth-field"><label htmlFor="signup-password">Password</label><input id="signup-password" type="password" placeholder="Create a strong password" autoComplete="new-password" minLength={8} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <div className="password-meter">{[0,1,2,3].map((item) => <span key={item} className={item < score ? 'active' : ''} />)}</div>
+            <small className="password-tips">Use 12+ characters with uppercase, a number, and a symbol.</small>
+            {error.password && <small className="password-tips">{Array.isArray(error.password) ? error.password.join(' ') : error.password}</small>}</div>
+            <div className="auth-field"><label htmlFor="signup-confirm">Confirm password</label><input id="signup-confirm" type="password" placeholder="Repeat your password" autoComplete="new-password" maxLength={128} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} /></div>
+            {error.detail && <div className="auth-message error">{error.detail}</div>}
+            {successMessage && <div className="auth-message success">{successMessage}</div>}
+            <button className="auth-submit" type="submit" disabled={loading}>{loading ? 'Creating account...' : 'Create account'}</button>
                 
         </form>
-        <div>
-            
-        </div>
+        <div className="auth-footer">Already have an account? <Link to="/login">Sign in</Link></div>
     </div>
-    </div>    
-    </>
+    </div>
   )
 }
 

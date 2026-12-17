@@ -1,5 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import './styles/Dashboard.css';
+import axiosInstance from '../axiosInstance';
+import { safeExternalUrl } from '../utils/htmlHelpers';
 
 const Dashboard = () => {
   const [appliedJobs, setAppliedJobs] = useState([]);
@@ -13,65 +16,48 @@ const Dashboard = () => {
   const itemsPerPage = 10;
 
   useEffect(() => {
-    fetchUserJobs();
+    let active = true;
+
+    const loadUserJobs = async () => {
+      try {
+        const [appliedRes, bookmarkedRes] = await Promise.all([
+          axiosInstance.get('/jobs/user/applied/'),
+          axiosInstance.get('/jobs/user/bookmarked/'),
+        ]);
+        if (active) {
+          setAppliedJobs(appliedRes.data.jobs || []);
+          setBookmarkedJobs(bookmarkedRes.data.jobs || []);
+        }
+      } catch {
+        if (active) {
+          setError('Failed to fetch your jobs');
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadUserJobs();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const fetchUserJobs = async () => {
-    try {
-      setLoading(true);
-      const [appliedRes, bookmarkedRes] = await Promise.all([
-        fetch('http://127.0.0.1:8000/api/v1/jobs/user/applied/', {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
-          },
-        }),
-        fetch('http://127.0.0.1:8000/api/v1/jobs/user/bookmarked/', {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
-          },
-        }),
-      ]);
-
-      if (appliedRes.ok) {
-        const appliedData = await appliedRes.json();
-        setAppliedJobs(appliedData.jobs || []);
-      }
-
-      if (bookmarkedRes.ok) {
-        const bookmarkedData = await bookmarkedRes.json();
-        setBookmarkedJobs(bookmarkedData.jobs || []);
-      }
-    } catch (err) {
-      console.error('Error fetching jobs:', err);
-      setError('Failed to fetch your jobs');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   const handleStatusChange = async (jobId, newStatus) => {
+    setError('');
     try {
-      const response = await fetch('http://127.0.0.1:8000/api/v1/jobs/update-status/', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
-        },
-        body: JSON.stringify({
-          job_id: jobId,
-          status: newStatus,
-        }),
+      await axiosInstance.post('/jobs/update-status/', {
+        job_id: jobId,
+        status: newStatus,
       });
 
-      if (response.ok) {
-        setAppliedJobs(
-          appliedJobs.map((job) =>
-            job.id === jobId ? { ...job, status: newStatus } : job
-          )
-        );
-      }
-    } catch (error) {
-      console.error('Error updating status:', error);
+      setAppliedJobs((jobs) =>
+        jobs.map((job) => job.id === jobId ? { ...job, status: newStatus } : job)
+      );
+    } catch {
+      setError('Could not update this application. Please try again.');
     }
   };
 
@@ -80,8 +66,8 @@ const Dashboard = () => {
 
     jobs = jobs.filter((job) => {
       const matchesSearch =
-        job.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        job.company.toLowerCase().includes(searchTerm.toLowerCase());
+        (job.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (job.company || '').toLowerCase().includes(searchTerm.toLowerCase());
 
       if (activeTab === 'applied' && filterStatus !== 'all') {
         return matchesSearch && job.status === filterStatus;
@@ -102,22 +88,12 @@ const Dashboard = () => {
 
   const getStatusColor = (status) => {
     const colors = {
-      applied: '#3b82f6',
-      interview: '#f59e0b',
-      offer: '#10b981',
+      applied: '#22c55e',
+      interview: '#84cc16',
+      offer: '#16a34a',
       rejected: '#ef4444',
     };
-    return colors[status] || '#3b82f6';
-  };
-
-  const getStatusIcon = (status) => {
-    const icons = {
-      applied: '📝',
-      interview: '💬',
-      offer: '🎉',
-      rejected: '❌',
-    };
-    return icons[status] || '📋';
+    return colors[status] || '#22c55e';
   };
 
   if (loading) {
@@ -131,8 +107,13 @@ const Dashboard = () => {
   return (
     <div className="dashboard-container">
       <div className="dashboard-header">
+        <span className="dashboard-eyebrow">YOUR CAREER WORKSPACE</span>
         <h1>My Job Applications</h1>
-        <p>Track your job applications and bookmarks</p>
+        <p>Keep your momentum. See every opportunity, all in one place.</p>
+        <div className="dashboard-quick-links">
+          <Link to="/jobs" className="btn btn-primary-small">Explore opportunities <span aria-hidden="true">↗</span></Link>
+          <Link to="/ai-features" className="dashboard-ai-link">Open AI career toolkit <span aria-hidden="true">→</span></Link>
+        </div>
       </div>
 
       <div className="dashboard-stats">
@@ -155,6 +136,14 @@ const Dashboard = () => {
             {appliedJobs.filter((j) => j.status === 'offer').length}
           </div>
           <div className="stat-label">Offers</div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-value">
+            {appliedJobs.length
+              ? Math.round((appliedJobs.filter((job) => job.status === 'interview').length / appliedJobs.length) * 100)
+              : 0}%
+          </div>
+          <div className="stat-label">Interview rate</div>
         </div>
       </div>
 
@@ -184,6 +173,7 @@ const Dashboard = () => {
           type="text"
           placeholder={`Search ${activeTab === 'applied' ? 'applied' : 'bookmarked'} jobs...`}
           value={searchTerm}
+          maxLength={200}
           onChange={(e) => {
             setSearchTerm(e.target.value);
             setCurrentPage(1);
@@ -215,6 +205,9 @@ const Dashboard = () => {
         <div className="no-jobs-message">
           <p>No {activeTab === 'applied' ? 'applied' : 'bookmarked'} jobs found.</p>
           {searchTerm && <p>Try clearing your search filter.</p>}
+          {!searchTerm && activeTab === 'applied' && (
+            <Link to="/jobs" className="btn btn-primary-small">Find your next role</Link>
+          )}
         </div>
       ) : (
         <>
@@ -227,8 +220,7 @@ const Dashboard = () => {
                   <th>Company</th>
                   <th>Location</th>
                   <th>Skills</th>
-                  {activeTab === 'applied' && <th>Actions</th>}
-                  <th>Details</th>
+                  <th>Open job</th>
                 </tr>
               </thead>
               <tbody>
@@ -250,7 +242,7 @@ const Dashboard = () => {
                       </td>
                     )}
                     {activeTab === 'bookmarked' && (
-                      <td className="status-badge" style={{ color: '#f59e0b' }}>
+                      <td className="status-badge" style={{ color: '#22c55e' }}>
                         ⭐ Bookmarked
                       </td>
                     )}
@@ -276,14 +268,16 @@ const Dashboard = () => {
                       )}
                     </td>
                     <td>
-                      <a
-                        href={job.apply_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="view-link"
-                      >
-                        View →
-                      </a>
+                      {safeExternalUrl(job.apply_url) && (
+                        <a
+                          href={safeExternalUrl(job.apply_url)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="view-link"
+                        >
+                          View →
+                        </a>
+                      )}
                     </td>
                   </tr>
                 ))}

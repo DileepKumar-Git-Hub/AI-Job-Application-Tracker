@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import './styles/JobFilterSort.css';
 
 const JobFilterSort = ({
   onFilterChange,
   onSortChange,
-  isLoading,
   totalJobs,
   currentFilters
 }) => {

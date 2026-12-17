@@ -1,13 +1,11 @@
-import { useState, createContext, useEffect } from 'react'
+import { useState, createContext } from 'react'
 
 const AuthContext = createContext()
 
 const AuthProvider = ({ children }) => {
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
-
-  useEffect(() => {
-    setIsLoggedIn(!!localStorage.getItem('access_token'))
-  }, [])
+  const [isLoggedIn, setIsLoggedIn] = useState(
+    () => Boolean(localStorage.getItem('access_token'))
+  )
 
   return (
     <AuthContext.Provider value={{ isLoggedIn, setIsLoggedIn }}>

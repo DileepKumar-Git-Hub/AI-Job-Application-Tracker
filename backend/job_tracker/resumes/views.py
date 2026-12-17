@@ -1,14 +1,19 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.permissions import IsAuthenticated
 from .models import Resume
 from .serializers import ResumeSerializer
 
 
 class ResumeUploadView(APIView):
+    permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        serializer = ResumeSerializer(data=request.data)
+        serializer = ResumeSerializer(
+            data=request.data,
+            context={'request': request},
+        )
 
         if serializer.is_valid():
             serializer.save()
@@ -21,9 +26,10 @@ class ResumeUploadView(APIView):
 
 
 class ResumeLatestView(APIView):
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        resume = Resume.objects.order_by('-uploaded_at').first()
+        resume = Resume.objects.filter(user=request.user).order_by('-uploaded_at').first()
         if not resume:
             return Response(
                 {

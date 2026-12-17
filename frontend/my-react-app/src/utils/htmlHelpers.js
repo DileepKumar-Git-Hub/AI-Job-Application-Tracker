@@ -3,9 +3,21 @@ export const stripHtml = (html = '') => {
     return '';
   }
 
-  const temp = document.createElement('div');
-  temp.innerHTML = html;
-  return temp.textContent || temp.innerText || '';
+  const parsedDocument = new DOMParser().parseFromString(html, 'text/html');
+  return parsedDocument.body.textContent || '';
+};
+
+export const safeExternalUrl = (value) => {
+  if (typeof value !== 'string') {
+    return '';
+  }
+
+  try {
+    const url = new URL(value);
+    return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+  } catch {
+    return '';
+  }
 };
 
 export const truncateText = (text = '', length = 120) => {

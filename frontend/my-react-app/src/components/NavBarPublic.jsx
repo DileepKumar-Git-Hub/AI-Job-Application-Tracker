@@ -37,6 +37,9 @@ const NavBarPublic = () => {
               <NavLink className="nav-link btn btn-outline-infobtn btn-info d-block mx-auto" to="/ai-features">
                 Use AI
               </NavLink>
+              <NavLink className="nav-link btn btn-outline-secondary d-block mx-auto" to="/account">
+                Account
+              </NavLink>
               
               <button className="nav-link btn btn-outline-infobtn btn-info d-block mx-auto" onClick={handleLogout}>
                 Log Out

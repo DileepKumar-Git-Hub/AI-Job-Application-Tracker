@@ -1,13 +1,64 @@
 from django.core.cache import cache
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from .services.job_services import get_all_jobs
 from .models import Job, BookmarkedJob, AppliedJob
-import json
+from rest_framework import serializers
+from copy import deepcopy
+
+
+class JobActionSerializer(serializers.Serializer):
+    job_id = serializers.CharField(max_length=500)
+    job_data = serializers.DictField(required=False)
+    notes = serializers.CharField(max_length=5000, allow_blank=True, required=False)
+
+    def validate_job_data(self, value):
+        max_lengths = {
+            'title': 255,
+            'company': 255,
+            'location': 255,
+            'apply_url': 200,
+            'source': 100,
+            'salary': 100,
+            'description': 10000,
+        }
+        for field, max_length in max_lengths.items():
+            field_value = value.get(field, '')
+            if not isinstance(field_value, str) or len(field_value) > max_length:
+                raise serializers.ValidationError({field: f'Must be text with at most {max_length} characters.'})
+
+        apply_url = value.get('apply_url', '')
+        if apply_url:
+            from urllib.parse import urlsplit
+
+            parsed_url = urlsplit(apply_url)
+            if (
+                parsed_url.scheme not in {'http', 'https'}
+                or not parsed_url.netloc
+                or parsed_url.username
+                or parsed_url.password
+            ):
+                raise serializers.ValidationError({'apply_url': 'Only HTTP and HTTPS links are allowed.'})
+
+        for field in ('skills', 'tags'):
+            items = value.get(field, [])
+            if not isinstance(items, list) or len(items) > 50 or any(
+                not isinstance(item, str) or len(item) > 100 for item in items
+            ):
+                raise serializers.ValidationError({field: 'Must be a list of at most 50 short text values.'})
+        return value
+
+
+class AppliedJobStatusSerializer(serializers.Serializer):
+    job_id = serializers.CharField(max_length=500)
+    status = serializers.ChoiceField(
+        choices=[choice[0] for choice in AppliedJob._meta.get_field('status').choices],
+    )
 
 
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def all_jobs(request):
 
     try:
@@ -18,9 +69,8 @@ def all_jobs(request):
 
         cached_jobs = cache.get("all_jobs")
 
-        if cached_jobs:
-
-            jobs = cached_jobs
+        if cached_jobs is not None:
+            jobs = deepcopy(cached_jobs)
 
         else:
 
@@ -28,7 +78,7 @@ def all_jobs(request):
 
             cache.set(
                 "all_jobs",
-                jobs,
+                deepcopy(jobs),
                 timeout=60 * 30
             )
 
@@ -56,6 +106,8 @@ def all_jobs(request):
         # -----------------------------
 
         query = request.GET.get("q", "").lower()
+        if len(query) > 200:
+            return Response({"detail": "Search text must be 200 characters or fewer."}, status=400)
 
         if query:
             jobs = [
@@ -147,7 +199,7 @@ def all_jobs(request):
                     return -1
                 try:
                     return int(salary.replace(",", ""))
-                except:
+                except (ValueError, AttributeError):
                     return -1
             jobs.sort(key=get_salary_value, reverse=(sort_order == "desc"))
         else:  # recent (default)
@@ -165,6 +217,8 @@ def all_jobs(request):
         )
 
         page_size = int(request.GET.get("page_size", 20))
+        if page < 1 or page_size < 1 or page_size > 100:
+            return Response({"detail": "Page must be positive and page_size must be between 1 and 100."}, status=400)
 
         start = (page - 1) * page_size
         end = start + page_size
@@ -180,215 +234,187 @@ def all_jobs(request):
             "jobs": paginated_jobs
         })
 
-    except Exception as e:
-
+    except (TypeError, ValueError):
         return Response({
             "success": False,
-            "error": str(e)
-        }, status=500)
+            "error": "Invalid pagination values."
+        }, status=400)
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def bookmark_job(request):
     """Toggle bookmark for a job"""
-    try:
-        job_id = request.data.get('job_id')
-        job_data = request.data.get('job_data')  # Full job data if job doesn't exist in DB
+    serializer = JobActionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    validated_data = serializer.validated_data
+    job_id = validated_data['job_id']
+    job_data = validated_data.get('job_data')
+    if job_data is None:
+        raise serializers.ValidationError({'job_data': 'This field is required.'})
         
-        # Get or create job in database
-        job, created = Job.objects.get_or_create(
-            external_id=job_id,
-            defaults={
-                'title': job_data.get('title', ''),
-                'company': job_data.get('company', ''),
-                'location': job_data.get('location', ''),
-                'apply_url': job_data.get('apply_url', ''),
-                'source': job_data.get('source', ''),
-                'description': job_data.get('description', ''),
-                'skills': job_data.get('skills', []),
-                'salary': job_data.get('salary', ''),
-                'tags': job_data.get('tags', []),
-            }
-        )
+    job, _ = Job.objects.get_or_create(
+        external_id=job_id,
+        defaults={
+            'title': job_data.get('title', ''),
+            'company': job_data.get('company', ''),
+            'location': job_data.get('location', ''),
+            'apply_url': job_data.get('apply_url', ''),
+            'source': job_data.get('source', ''),
+            'description': job_data.get('description', ''),
+            'skills': job_data.get('skills', []),
+            'salary': job_data.get('salary', ''),
+            'tags': job_data.get('tags', []),
+        }
+    )
         
-        # Toggle bookmark
-        bookmark, bookmark_created = BookmarkedJob.objects.get_or_create(
-            user=request.user,
-            job=job
-        )
+    bookmark, bookmark_created = BookmarkedJob.objects.get_or_create(
+        user=request.user,
+        job=job
+    )
         
-        if not bookmark_created:
-            bookmark.delete()
-            return Response({
-                'success': True,
-                'is_bookmarked': False,
-                'message': 'Bookmark removed'
-            })
-        
+    if not bookmark_created:
+        bookmark.delete()
         return Response({
             'success': True,
-            'is_bookmarked': True,
-            'message': 'Job bookmarked'
+            'is_bookmarked': False,
+            'message': 'Bookmark removed'
         })
-    except Exception as e:
-        return Response({
-            'success': False,
-            'error': str(e)
-        }, status=400)
+
+    return Response({
+        'success': True,
+        'is_bookmarked': True,
+        'message': 'Job bookmarked'
+    })
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def apply_job(request):
     """Mark a job as applied"""
-    try:
-        job_id = request.data.get('job_id')
-        job_data = request.data.get('job_data')
-        notes = request.data.get('notes', '')
+    serializer = JobActionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    validated_data = serializer.validated_data
+    job_id = validated_data['job_id']
+    job_data = validated_data.get('job_data')
+    if job_data is None:
+        raise serializers.ValidationError({'job_data': 'This field is required.'})
+    notes = validated_data.get('notes', '')
         
-        # Get or create job in database
-        job, created = Job.objects.get_or_create(
-            external_id=job_id,
-            defaults={
-                'title': job_data.get('title', ''),
-                'company': job_data.get('company', ''),
-                'location': job_data.get('location', ''),
-                'apply_url': job_data.get('apply_url', ''),
-                'source': job_data.get('source', ''),
-                'description': job_data.get('description', ''),
-                'skills': job_data.get('skills', []),
-                'salary': job_data.get('salary', ''),
-                'tags': job_data.get('tags', []),
-            }
-        )
+    job, _ = Job.objects.get_or_create(
+        external_id=job_id,
+        defaults={
+            'title': job_data.get('title', ''),
+            'company': job_data.get('company', ''),
+            'location': job_data.get('location', ''),
+            'apply_url': job_data.get('apply_url', ''),
+            'source': job_data.get('source', ''),
+            'description': job_data.get('description', ''),
+            'skills': job_data.get('skills', []),
+            'salary': job_data.get('salary', ''),
+            'tags': job_data.get('tags', []),
+        }
+    )
         
-        # Create or update applied job record
-        applied, created = AppliedJob.objects.get_or_create(
-            user=request.user,
-            job=job,
-            defaults={'notes': notes}
-        )
+    applied, created = AppliedJob.objects.get_or_create(
+        user=request.user,
+        job=job,
+        defaults={'notes': notes}
+    )
         
-        if not created:
-            applied.notes = notes
-            applied.save()
+    if not created:
+        applied.notes = notes
+        applied.save()
         
-        return Response({
-            'success': True,
-            'is_applied': True,
-            'message': 'Job marked as applied'
-        })
-    except Exception as e:
-        return Response({
-            'success': False,
-            'error': str(e)
-        }, status=400)
+    return Response({
+        'success': True,
+        'is_applied': True,
+        'message': 'Job marked as applied'
+    })
 
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_user_applied_jobs(request):
     """Get all jobs user has applied to"""
-    try:
-        applied_jobs = AppliedJob.objects.filter(user=request.user).select_related('job')
-        
-        jobs_data = []
-        for applied in applied_jobs:
-            job = applied.job
-            jobs_data.append({
-                'id': job.external_id,
-                'title': job.title,
-                'company': job.company,
-                'location': job.location,
-                'apply_url': job.apply_url,
-                'source': job.source,
-                'description': job.description,
-                'skills': job.skills,
-                'salary': job.salary,
-                'tags': job.tags,
-                'status': applied.status,
-                'notes': applied.notes,
-                'applied_at': applied.applied_at,
-                'is_bookmarked': BookmarkedJob.objects.filter(user=request.user, job=job).exists(),
-                'is_applied': True,
-            })
-        
-        return Response({
-            'success': True,
-            'total': len(jobs_data),
-            'jobs': jobs_data
+    applied_jobs = AppliedJob.objects.filter(user=request.user).select_related('job')
+
+    jobs_data = []
+    for applied in applied_jobs:
+        job = applied.job
+        jobs_data.append({
+            'id': job.external_id,
+            'title': job.title,
+            'company': job.company,
+            'location': job.location,
+            'apply_url': job.apply_url,
+            'source': job.source,
+            'description': job.description,
+            'skills': job.skills,
+            'salary': job.salary,
+            'tags': job.tags,
+            'status': applied.status,
+            'notes': applied.notes,
+            'applied_at': applied.applied_at,
+            'is_bookmarked': BookmarkedJob.objects.filter(user=request.user, job=job).exists(),
+            'is_applied': True,
         })
-    except Exception as e:
-        return Response({
-            'success': False,
-            'error': str(e)
-        }, status=400)
+
+    return Response({
+        'success': True,
+        'total': len(jobs_data),
+        'jobs': jobs_data
+    })
 
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_user_bookmarked_jobs(request):
     """Get all bookmarked jobs"""
-    try:
-        bookmarked_jobs = BookmarkedJob.objects.filter(user=request.user).select_related('job')
-        
-        jobs_data = []
-        for bookmark in bookmarked_jobs:
-            job = bookmark.job
-            jobs_data.append({
-                'id': job.external_id,
-                'title': job.title,
-                'company': job.company,
-                'location': job.location,
-                'apply_url': job.apply_url,
-                'source': job.source,
-                'description': job.description,
-                'skills': job.skills,
-                'salary': job.salary,
-                'tags': job.tags,
-                'is_bookmarked': True,
-                'is_applied': AppliedJob.objects.filter(user=request.user, job=job).exists(),
-            })
-        
-        return Response({
-            'success': True,
-            'total': len(jobs_data),
-            'jobs': jobs_data
+    bookmarked_jobs = BookmarkedJob.objects.filter(user=request.user).select_related('job')
+
+    jobs_data = []
+    for bookmark in bookmarked_jobs:
+        job = bookmark.job
+        jobs_data.append({
+            'id': job.external_id,
+            'title': job.title,
+            'company': job.company,
+            'location': job.location,
+            'apply_url': job.apply_url,
+            'source': job.source,
+            'description': job.description,
+            'skills': job.skills,
+            'salary': job.salary,
+            'tags': job.tags,
+            'is_bookmarked': True,
+            'is_applied': AppliedJob.objects.filter(user=request.user, job=job).exists(),
         })
-    except Exception as e:
-        return Response({
-            'success': False,
-            'error': str(e)
-        }, status=400)
+
+    return Response({
+        'success': True,
+        'total': len(jobs_data),
+        'jobs': jobs_data
+    })
 
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def update_applied_job_status(request):
     """Update the status of an applied job"""
+    serializer = AppliedJobStatusSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    job_id = serializer.validated_data['job_id']
+    status = serializer.validated_data['status']
+
     try:
-        job_id = request.data.get('job_id')
-        status = request.data.get('status')
-        
-        applied_job = AppliedJob.objects.get(
-            user=request.user,
-            job__external_id=job_id
-        )
-        applied_job.status = status
-        applied_job.save()
-        
-        return Response({
-            'success': True,
-            'message': 'Status updated'
-        })
+        applied_job = AppliedJob.objects.get(user=request.user, job__external_id=job_id)
     except AppliedJob.DoesNotExist:
-        return Response({
-            'success': False,
-            'error': 'Applied job not found'
-        }, status=404)
-    except Exception as e:
-        return Response({
-            'success': False,
-            'error': str(e)
-        }, status=400)
+        return Response({'detail': 'Applied job not found.'}, status=404)
+    applied_job.status = status
+    applied_job.save()
+
+    return Response({
+        'success': True,
+        'message': 'Status updated'
+    })

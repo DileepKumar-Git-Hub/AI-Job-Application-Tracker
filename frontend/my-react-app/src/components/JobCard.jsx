@@ -1,4 +1,3 @@
-import React from 'react';
 import { truncateText } from '../utils/htmlHelpers';
 import './styles/JobCard.css';
 

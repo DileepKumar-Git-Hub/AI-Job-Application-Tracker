@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import axiosInstance from '../axiosInstance';
 
 const featureCards = [
@@ -48,6 +48,7 @@ const AiFeatures = () => {
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const [resumeMessage, setResumeMessage] = useState('');
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const loadResume = async () => {
@@ -63,7 +64,7 @@ const AiFeatures = () => {
           }));
           setResumeMessage('Loaded your latest parsed resume data.');
         }
-      } catch (err) {
+      } catch {
         setResumeMessage('No parsed resume available yet. Upload one to auto-fill the AI tools.');
       }
     };
@@ -79,113 +80,66 @@ const AiFeatures = () => {
 
   const handleChange = (event) => {
     const { name, value } = event.target;
+    const limits = {
+      resumeText: 10000,
+      jobTitle: 200,
+      company: 200,
+      targetRole: 200,
+      experience: 5000,
+      skills: 2000,
+      jobDescription: 10000,
+    };
     setFormState((prev) => ({
       ...prev,
-      [name]: value,
+      [name]: value.slice(0, limits[name] || 2000),
     }));
   };
 
-  const analyzeResume = (text) => {
-    if (!text.trim()) {
-      return 'Paste your resume text to get instant feedback.';
-    }
-
-    const suggestions = [];
-    if (text.length < 250) {
-      suggestions.push('Your resume is short. Add more detail about achievements and results.');
-    }
-    if (!/experience|worked|achieved/i.test(text)) {
-      suggestions.push('Add action-oriented achievements and measurable outcomes to stand out.');
-    }
-    if (!/skills|tools|technologies/i.test(text)) {
-      suggestions.push('Include a dedicated skills section with relevant keywords.');
-    }
-    if (suggestions.length === 0) {
-      return 'Your resume looks strong. Make sure it is tailored to the job and includes measurable results.';
-    }
-    return suggestions.join(' ');
+  const buildPrompt = () => {
+    const includeContext = (text) => (
+      text.length > 5000
+        ? `${text.slice(0, 5000)}\n[Remaining content omitted to fit the AI request.]`
+        : text
+    );
+    const prompts = {
+      resume: 'Audit this resume for clarity, impact, ATS readability, and recruiter appeal. Give the five highest-impact edits and rewrite one weak bullet if possible.',
+      cover: 'Write a tailored, concise cover letter for this role. Use only evidence in the candidate details; do not invent achievements or qualifications.',
+      interview: 'Create five role-specific interview questions and coach me on how to answer them using honest STAR examples based on my experience.',
+      matching: 'Recommend realistic job titles and role types that fit this profile. Explain the strongest matches and any skill gaps to close.',
+      ats: 'Compare this resume with the job description. Give a clearly labeled estimated keyword-alignment score (not a real ATS result), matched and missing terms, and specific honest edits.',
+      career: 'Create a practical 30-day career action plan for this candidate, with prioritized next steps, role targets, and measurable weekly goals.',
+    };
+    const details = {
+      resume: `Resume:\n${includeContext(formState.resumeText)}`,
+      cover: `Role: ${formState.jobTitle}\nCompany: ${formState.company}\nSkills: ${includeContext(formState.skills)}\nResume and experience:\n${includeContext(formState.resumeText)}`,
+      interview: `Target role: ${formState.targetRole}\nExperience: ${includeContext(formState.experience)}\nSkills: ${includeContext(formState.skills)}`,
+      matching: `Skills and interests: ${includeContext(formState.skills)}\nCareer background and goals: ${includeContext(formState.experience)}`,
+      ats: `Job description:\n${includeContext(formState.jobDescription)}\n\nResume:\n${includeContext(formState.resumeText)}`,
+      career: `Target role: ${formState.targetRole}\nExperience: ${includeContext(formState.experience)}\nSkills: ${includeContext(formState.skills)}\nResume highlights: ${includeContext(formState.resumeText)}`,
+    };
+    return `${prompts[activeFeature]}\n\n${details[activeFeature]}`;
   };
 
-  const generateCoverLetter = ({ jobTitle, company, resumeText, skills }) => {
-    if (!jobTitle.trim() || !company.trim() || !resumeText.trim()) {
-      return 'Enter the job title, company, and a short resume summary to generate a cover letter.';
-    }
-
-    return `Dear Hiring Team at ${company},\n\nI am excited to apply for the ${jobTitle} role. My background includes ${resumeText.trim().split('\n').slice(0, 2).join(' ')}. I bring strong skills in ${skills || 'problem solving and teamwork'}, and I am confident I can contribute to your team at ${company}.\n\nThank you for your consideration.\n\nSincerely,\n[Your Name]`;
-  };
-
-  const prepareInterview = ({ targetRole, experience, skills }) => {
-    if (!targetRole.trim()) {
-      return 'Enter the role you are interviewing for to get practice questions.';
-    }
-
-    return `Interview Prep for ${targetRole}:\n\n1. Tell me about yourself and your experience in ${experience || 'this field'}.\n2. How have you used ${skills || 'your key skills'} to solve a challenge?\n3. Why are you interested in this role and company?\n\nPractice answering these questions with concrete examples and measurable results.`;
-  };
-
-  const careerGuide = ({ targetRole, experience, skills, resumeText }) => {
-    if (!targetRole.trim() && !skills.trim() && !resumeText.trim()) {
-      return 'Tell me your target role, main skills, or a short resume summary so I can provide a career guide.';
-    }
-
-    return `Career Guide:\n\n• Target role: ${targetRole.trim() || 'A role that fits your strongest skills.'}\n• Experience: ${experience.trim() || 'Highlight roles with measurable results.'}\n• Key skills: ${skills.trim() || 'Focus on strengths such as communication, leadership, and technical delivery.'}\n\nAction Plan:\n1. Tailor your resume to one target role and include metrics for each achievement.\n2. Practice one story for leadership, one for impact, and one for innovation.\n3. Apply to 3-5 prioritized roles each week and follow up within 48 hours.\n4. Build a short networking message for hiring managers and alumni.`;
-  };
-
-  const matchJobs = ({ skills }) => {
-    if (!skills.trim()) {
-      return 'Enter your top skills so the system can suggest matching job types.';
-    }
-
-    const skillList = skills.split(/[;,\n]/).map((skill) => skill.trim()).filter(Boolean);
-    return `Based on your skills (${skillList.join(', ')}), good job matches include: ${skillList
-      .slice(0, 3)
-      .map((skill) => `${skill} Specialist`)
-      .join(', ')}. Also consider hybrid roles that combine strong communication and technical ability.`;
-  };
-
-  const checkAtsScore = ({ resumeText, jobDescription }) => {
-    if (!resumeText.trim() || !jobDescription.trim()) {
-      return 'Paste both your resume content and a job description to get an ATS readiness summary.';
-    }
-
-    const keywords = jobDescription
-      .toLowerCase()
-      .match(/\b\w{4,}\b/g)
-      ?.filter((word, index, array) => array.indexOf(word) === index) || [];
-    const matches = keywords.filter((keyword) => resumeText.toLowerCase().includes(keyword));
-    const score = Math.min(100, Math.round((matches.length / Math.max(10, keywords.length)) * 100));
-
-    return `ATS Score: ${score}%\nMatched keywords: ${matches.slice(0, 12).join(', ') || 'None yet'}.\nTry integrating more exact job keywords from the posting into your resume.`;
-  };
-
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     setError('');
-
-    let output = '';
-    switch (activeFeature) {
-      case 'resume':
-        output = analyzeResume(formState.resumeText);
-        break;
-      case 'cover':
-        output = generateCoverLetter(formState);
-        break;
-      case 'interview':
-        output = prepareInterview(formState);
-        break;
-      case 'matching':
-        output = matchJobs(formState);
-        break;
-      case 'ats':
-        output = checkAtsScore(formState);
-        break;
-      case 'career':
-        output = careerGuide(formState);
-        break;
-      default:
-        output = 'Select a feature to begin.';
+    setResult('');
+    setLoading(true);
+    try {
+      const response = await axiosInstance.post('/app/chatbot/', {
+        message: buildPrompt(),
+        history: [],
+      });
+      setResult(response.data.reply);
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail ||
+        requestError.response?.data?.reply ||
+        'The AI service could not complete this request. Please try again.'
+      );
+    } finally {
+      setLoading(false);
     }
-
-    setResult(output);
   };
 
   return (
@@ -194,6 +148,10 @@ const AiFeatures = () => {
         <div className="mb-4">
           <h2 className="mb-2">AI Career Toolkit</h2>
           <p className="text-muted">Choose a tool to improve your resume, cover letter, interview prep, job matching, or ATS score.</p>
+          <p className="ai-privacy-note">
+            Powered by Gemini 4 Hydrogen. Google offers a free API tier with usage limits; confirm your API key is on that tier.
+            Text you submit here is sent to Google for processing and may be used to improve its products on the free tier.
+          </p>
           {resumeMessage && <div className="alert alert-info py-2">{resumeMessage}</div>}
         </div>
 
@@ -413,12 +371,13 @@ const AiFeatures = () => {
           )}
 
           <div className="d-flex gap-2">
-            <button type="submit" className="btn btn-primary">
-              Run {featureCards.find((feature) => feature.id === activeFeature)?.title}
+            <button type="submit" className="btn btn-primary" disabled={loading}>
+              {loading ? 'Generating...' : `Run ${featureCards.find((feature) => feature.id === activeFeature)?.title}`}
             </button>
             <button
               type="button"
               className="btn btn-outline-secondary"
+              disabled={loading}
               onClick={() => {
                 setFormState({
                   resumeText: '',
@@ -442,7 +401,7 @@ const AiFeatures = () => {
 
         {result && (
           <div className="card bg-light p-3 ai-result-panel">
-            <h5 className="mb-3">Result</h5>
+            <h5 className="mb-3">AI career insights</h5>
             <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>
               {result}
             </pre>
